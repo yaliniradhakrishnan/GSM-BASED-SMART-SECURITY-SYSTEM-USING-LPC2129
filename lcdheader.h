@@ -1,98 +1,64 @@
-#ifndef LCD_HEADER_H
-#define LCD_HEADER_H
+#ifndef LCD_HEADERR_H
+#define LCD_HEADERR_H
 
-#include <LPC21XX.H>
-#include "delay_header.h"
+#include "pins.h"
 
-#define LCD_DATA    (0x0F << 10)
-#define RS          (1 << 8)
-#define EN          (1 << 9)
-
-void lcd_enable(void);
-void lcd_nibble(unsigned char data);
-void lcd_command(unsigned char cmd);
-void lcd_data(unsigned char data);
-void lcd_init(void);
-void lcd_display(unsigned char *line1,
-                 unsigned char *line2);
-
-void lcd_enable(void)
+void delay_milliseconds(unsigned int ms)
 {
-    IOSET0 = EN;
-    delay_ms(1);
-    IOCLR0 = EN;
+    T0TCR = 0x02;            /* reset  */
+    T0PR  = 15000 - 1;       /* 1 ms   */
+    T0TCR = 0x01;            /* start  */
+    while (T0TC < ms);
+    T0TCR = 0x00;            /* stop   */
 }
 
-void lcd_nibble(unsigned char data)
+void delay_second(unsigned int s)
 {
-    IOCLR0 = LCD_DATA;
-    IOSET0 = (data & 0x0F) << 10;
-    lcd_enable();
+    T0TCR = 0x02;            /* reset  */
+    T0PR  = 15000000 - 1;       /* 1 ms   */
+    T0TCR = 0x01;            /* start  */
+    while (T0TC < s);
+    T0TCR = 0x00;
 }
 
-void lcd_command(unsigned char cmd)
+void LCD_COMMAND(unsigned char cmd)
 {
+    IOCLR0 = LCD_D;
+    IOSET0 = cmd;
     IOCLR0 = RS;
+    IOSET0 = E;
+    delay_milliseconds(2);
+    IOCLR0 = E;
 
-    lcd_nibble(cmd >> 4);
-    lcd_nibble(cmd & 0x0F);
 
-    delay_ms(2);
 }
 
-void lcd_data(unsigned char data)
+void LCD_DATA(unsigned char d)
 {
+    IOCLR0 = LCD_D;
+    IOSET0 = d;
     IOSET0 = RS;
+    IOSET0 = E;
+    delay_milliseconds(2);
+    IOCLR0 = E;
 
-    lcd_nibble(data >> 4);
-    lcd_nibble(data & 0x0F);
-
-    delay_ms(2);
 }
 
-void lcd_init(void)
+void LCD_INIT(void)            
+{delay_milliseconds(20);
+  LCD_COMMAND(0x01);
+LCD_COMMAND(0x02);
+LCD_COMMAND(0x38);
+LCD_COMMAND(0x0C);
+
+}
+
+
+void LCD_LINE(unsigned char row, const char *s)
 {
-    IODIR0 |= LCD_DATA | RS | EN;
-
-    delay_ms(20);
-
-    IOCLR0 = RS;
-
-    lcd_nibble(0x03);
-    delay_ms(5);
-
-    lcd_nibble(0x03);
-    delay_ms(1);
-
-    lcd_nibble(0x03);
-    delay_ms(1);
-
-    lcd_nibble(0x02);
-    delay_ms(1);
-
-    lcd_command(0x28);
-    lcd_command(0x0C);
-    lcd_command(0x06);
-    lcd_command(0x01);
-
-    delay_ms(5);
+    unsigned char n = 0;
+    LCD_COMMAND(row ? 0xC0 : 0x80);
+    while (*s && n < 16) { LCD_DATA(*s++); n++; }
+    while (n < 16)       { LCD_DATA(' ');  n++; }
 }
 
-void lcd_display(unsigned char *line1,
-                 unsigned char *line2)
-{
-    unsigned int j;
-
-    lcd_command(0x01);
-    lcd_command(0x80);
-
-    for(j = 0; line1[j] != '\0' && j < 16; j++)
-        lcd_data(line1[j]);
-
-    lcd_command(0xC0);
-
-    for(j = 0; line2[j] != '\0' && j < 16; j++)
-        lcd_data(line2[j]);
-}
-
-#endif
