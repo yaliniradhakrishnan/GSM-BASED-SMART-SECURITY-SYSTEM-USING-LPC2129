@@ -1,14 +1,14 @@
-# Bluetooth-Based Automatic Plant Watering and Soil Moisture Alert System Using LPC2129
+# GSM BASED SMART SECURITY SYSTEM USING LPC2129
 
-Abstract
+# ABSTRACT
 
-Irregular watering is a common cause of poor plant growth and water wastage. This project presents a low-cost automatic plant watering and soil moisture alert system using the LPC2129 ARM7 microcontroller. A soil moisture sensor continuously monitors the water content of the soil, and its analog output is converted to digital form by the on-chip ADC. The microcontroller compares this value with a preset threshold. When the soil is dry, it switches on a water pump through a relay driver, and it switches the pump off once sufficient moisture is reached. A Bluetooth module (HC-05), interfaced through UART, sends moisture status and pump alerts to the user's smartphone within short range. An LCD displays the real-time moisture level and pump status. The system reduces manual effort, conserves water and helps maintain healthy plant growth. It is suitable for home gardens, nurseries and small greenhouses, and can be extended with temperature and humidity sensors or IoT connectivity for remote monitoring.
+The GSM Based Smart Security System using LPC2129 is designed to provide secure door access through a One-Time Password (OTP) via SMS. This system uses an LPC2129 (ARM7) microcontroller and SIM900A GSM module for wireless communication. Initially, the LCD displays "SEND OTP REQUEST" and the red LED indicates that the door is closed. The user sends an SMS with the keyword "OTP" to the GSM module. The controller generates a random four-digit OTP and sends it to the user's mobile number. The LCD displays "OTP SENT". The user then replies with "OPEN XXXX", where XXXX is the received OTP. If the OTP is correct, the motor driver activates the DC motor to open the door, the green LED glows, the buzzer beeps once, and the LCD shows "ACCESS GRANTED". After 10 seconds, the door automatically closes. If the OTP is wrong, the buzzer sounds and the LCD displays "WRONG OTP" with the remaining attempts. After three wrong attempts, the system gets blocked for 30 seconds, and the LCD shows "SYSTEM BLOCKED". This low-cost and reliable model provides enhanced security for homes, lockers and restricted areas using GSM technology.# Bluetooth-Based Automatic Plant Watering and Soil Moisture Alert System Using LPC2129
+
+
 # Components Used 
 LPC2129 Microcontroller
 
-HC-05 Bluetooth Module
-
-Soil Moisture Sensor
+GSM Module 
 
 16×2 LCD Display
 
