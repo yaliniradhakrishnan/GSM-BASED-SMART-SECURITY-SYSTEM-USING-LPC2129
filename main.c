@@ -1,136 +1,157 @@
-#include <LPC21XX.H>
+#include <LPC21xx.h>
+#include <string.h>
+#include "pins.h"
+#include "lcdheaderr.h"
+#include "UART.h"
+#include "gsmcode.h"
 
-#include "delay_header.h"
-#include "uart_header.h"
-#include "bluetooth_header.h"
-#include "lcdheader.h"
-#include "Motor.h"
+#define MAX_TRY        3
+#define REPLY_WAIT_S   60
+#define DOOR_OPEN_S    5
+#define LOCK_S         30
+#define DOOR_MOVE_S 3
+char otp_str[5];
 
-/* -------- PIN DEFINITIONS -------- */
-
-#define GREEN_LED   (1 << 6)
-#define RED_LED     (1 << 7)
-#define BUZZER      (1 << 17)
-#define SENSOR      (1 << 3)
-
-/* -------- GLOBAL VARIABLES -------- */
-
-unsigned char buffer[100];
-
-volatile unsigned int index = 0;
-volatile unsigned int status = 0;
-volatile unsigned char overflow = 0;
-
-unsigned int soil_status = 0;
-unsigned int previous_status = 2;
-
-/* -------- MAIN FUNCTION -------- */
-
+/* Random 4 digit OTP from Timer1 (free running at 15 MHz).
+   a = timer value when switch pressed, b = value when released.
+   Human timing makes both values unpredictable. */
+void make_otp(unsigned int a, unsigned int b)
+{
+    unsigned int x = a^(b<<7)^(b>>3);
+    unsigned int otp = 1111 + (x % 8888);      
+    otp_str[0] = (otp / 1000) + '0';
+    otp_str[1] = ((otp / 100) % 10) + '0';
+    otp_str[2] = ((otp / 10) % 10) + '0';
+    otp_str[3] = (otp % 10) + '0';
+    otp_str[4] = '\0';
+}
 int main(void)
 {
-    /* CLOCK CONFIGURATION */
+    unsigned int a, b ;
+    unsigned char tries, ok, timeout, got;
 
-    VPBDIV = 0x00;
-
-    /* GPIO CONFIGURATION */
-
-    PINSEL0 = (PINSEL0 & ~0x0FFFFFFF) | 0x05;
-    PINSEL1 &= ~(3 << 2);
-
-    IODIR0 |= GREEN_LED | RED_LED |
-              BUZZER | MOTOR1 |
-              LCD_DATA | RS | EN;
-
-    IODIR0 &= ~SENSOR;
-
-    IOCLR0 = GREEN_LED | RED_LED | BUZZER;
-
-    motor_off();
-
-    /* UART INITIALIZATION */
-
-    uart_init();
-
-    /* UART INTERRUPT CONFIGURATION */
-
-    VICIntEnClr = (1 << 6);
-    VICIntSelect &= ~(1 << 6);
-
-    VICVectAddr0 = (unsigned long)isr;
-    VICVectCntl0 = (1 << 5) | 6;
-
-    U0IER = 0x01;
-
-    VICIntEnable = (1 << 6);
-
-    /* LCD INITIALIZATION */
-
-    lcd_init();
-
-    lcd_display("BLUETOOTH PLANT",
-                "WATERING SYSTEM");
-
-    delay_sec(2);
-
-    /* MAIN LOOP */
-
-    while(1)
+    char rx[50];
+    char msg[] = "TRIES LEFT: 3";
+IOCLR0  = DOOR|DOOR2|LED_G ;
+        IOSET0  = LED_R ;
+    PINS_INIT();         /* 1. all pins            */
+    LCD_INIT();          /* 2. LCD                 */
+    UART1_CONFIG();      /* 3. UART1 for GSM       */
+    T1TCR = 0x02;        /* Timer1 free running: random source */
+    T1PR  = 0;
+    T1TCR = 0x01;
+    LCD_LINE(0, "GSM BASED SMART");
+    LCD_LINE(1, "SECURITY SYSTEM");
+    delay_second(2);
+    LCD_LINE(0, "GSM STARTING...");
+    LCD_LINE(1, "");
+    if (!gsm_config())
     {
-        /* READ SOIL SENSOR */
+        LCD_LINE(0, "GSM NOT FOUND");
+        LCD_LINE(1, "CHECK WIRING");
+        while (1);
+    }
 
-        if((IOPIN0 & SENSOR) == 0)
-            soil_status = 1;
+   while (1)
+    {
+        LCD_LINE(0, "DOOR CLOSED");
+        LCD_LINE(1, "PRESS SWITCH");
+       
+while (((IOPIN0 >> AL_SW) & 1) == 1);     /* wait press */
+       a = T1TC;
+       delay_milliseconds(30);
+     
+while (((IOPIN0 >> AL_SW) & 1) == 0);     /* wait release */
+       b = T1TC;
+ 
+      delay_milliseconds(30);
+        make_otp(a, b);
+        LCD_LINE(0, "SENDING OTP...");
+        LCD_LINE(1, "XXXX");
+        if (!gsm_send_otp(otp_str))
+        {
+            LCD_LINE(0, "OTP SEND FAIL");
+            LCD_LINE(1, "");
+            delay_second(2);
+    {
+    char tmp[17]; unsigned char i;
+    for (i = 0; i < 16 && rxbuf[i]; i++)
+        tmp[i] = (rxbuf[i] < 32 || rxbuf[i] > 126) ? ' ' : rxbuf[i];
+    tmp[i] = 0;
+    LCD_LINE(1, tmp);
+    }
+    delay_second(3);
+            continue;
+        }
+        tries = 0; ok = 0; timeout = 0;
+gsm_cmd("AT+CMGD=1,4\r\n", "OK", 5000);
+        while (tries < MAX_TRY && !ok && !timeout)
+        {
+            msg[12] = (MAX_TRY - tries) + '0';
+            LCD_LINE(0, "REPLY WITH OTP");
+            LCD_LINE(1, msg);
+            got = 0;
+delay_milliseconds(100);
+
+got = gsm_read_reply(rx);
+            if (!got) { timeout = 1; break; }
+
+LCD_LINE(0, "GOT REPLY:");
+LCD_LINE(1, rx);
+delay_second(5);
+            gsm_cmd("AT+CMGD=1,4\r\n", "OK", 5000);
+            if (strlen(rx) == 4 && strcmp(rx, otp_str) == 0)
+                  ok = 1;
+
+
+            else
+            {
+                tries++;
+                if (tries < MAX_TRY)
+                {
+                    LCD_LINE(0, "WRONG OTP");
+                    LCD_LINE(1, "");
+                    delay_second(2);
+                }
+            }
+        }
+
+       
+if (ok)
+{
+    LCD_LINE(0, "OTP CORRECT");
+    LCD_LINE(1, "DOOR OPENING");
+    IOCLR0 = LED_R; /* red off */
+    IOSET0 = LED_G; /* green on */
+    IOCLR0 = DOOR2;
+    IOSET0 = DOOR; /* open */
+    delay_second(DOOR_MOVE_S);
+    IOCLR0 = DOOR;
+
+    LCD_LINE(1, "DOOR OPEN");
+    delay_second(DOOR_OPEN_S);
+
+    LCD_LINE(1, "DOOR CLOSING");
+    IOSET0 = DOOR2; /* close */
+    delay_second(DOOR_MOVE_S);
+    IOCLR0 = DOOR2;
+
+    IOCLR0 = LED_G; /* green off */
+    IOSET0 = LED_R; /* red on again */
+}
+        else if (timeout)
+        {
+            LCD_LINE(0, "TIMEOUT");
+            LCD_LINE(1, "TRY AGAIN");
+            delay_second(2);
+        }
         else
-            soil_status = 0;
-
-        /* BLUETOOTH STATUS COMMAND */
-
-        if(status == 1)
         {
-            status = 0;
-
-            if(soil_status == 1)
-                uart_string("SOIL WET, MOTOR OFF\r\n");
-            else
-                uart_string("SOIL DRY, MOTOR ON\r\n");
+            LCD_LINE(0, "SYSTEM BLOCKED");
+            LCD_LINE(1, "3 WRONG TRIES");
+            IOSET0 = BUZZER;
+            delay_second(LOCK_S);
+            IOCLR0 = BUZZER;
         }
-
-        /* CHECK SOIL CONDITION */
-
-        if(soil_status != previous_status)
-        {
-            previous_status = soil_status;
-
-            if(soil_status == 1)
-            {
-                /* SOIL WET */
-
-                motor_off();
-
-                IOCLR0 = BUZZER | RED_LED;
-                IOSET0 = GREEN_LED;
-
-                lcd_display("SOIL WET,",
-                            "MOTOR OFF");
-
-                uart_string("SOIL WET, MOTOR OFF\r\n");
-            }
-            else
-            {
-                /* SOIL DRY */
-
-                motor_on();
-
-                IOSET0 = BUZZER | RED_LED;
-                IOCLR0 = GREEN_LED;
-
-                lcd_display("SOIL DRY,",
-                            "MOTOR ON");
-
-                uart_string("SOIL DRY, MOTOR ON\r\n");
-            }
-        }
-
-        delay_ms(25);
     }
 }
